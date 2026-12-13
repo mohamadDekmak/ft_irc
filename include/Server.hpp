@@ -2,6 +2,7 @@
 #define SERVER_HPP
 
 #include "IrcContract.hpp"
+#include "Client.hpp"
 #include <map>
 #include <string>
 
@@ -12,9 +13,10 @@ private:
     std::string _password;
     int _serverFd;
     ClientId _nextClientId;
-    std::map<int, ClientId> _connections;
+    std::map<int, Client> _connections;
 
     bool acceptClient(IIrcSession& session);
+    bool readClient(int fd, IIrcSession& session);
     void disconnectClient(int fd, IIrcSession& session);
 
 public:

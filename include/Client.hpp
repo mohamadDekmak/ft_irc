@@ -1,9 +1,15 @@
 #ifndef CLIENT_HPP
 #define CLIENT_HPP
 
-// Shared interface: agree on client state and buffers before implementation.
-class Client
+#include "IrcContract.hpp"
+#include <string>
+
+struct Client
 {
+    ClientId id;
+    std::string input;
+
+    explicit Client(ClientId clientId);
 };
 
 #endif
