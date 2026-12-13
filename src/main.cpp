@@ -1,4 +1,5 @@
 #include "Server.hpp"
+#include "CommandHandler.hpp"
 #include <iostream>
 #include <cstdlib>
 #include <cerrno>
@@ -35,8 +36,6 @@ int main(int argc, char **argv)
 
     std::cout << "Listening on port " << port << std::endl;
 
-    // Temporary startup test. C2-C3 will add the event loop.
-    std::cout << "Press Enter to stop the server." << std::endl;
-    std::cin.get();
-    return 0;
+    CommandHandler session(server, argv[2]);
+    return server.run(session);
 }
