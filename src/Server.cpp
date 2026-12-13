@@ -13,10 +13,21 @@ int Server::run(IIrcSession& session)
         std::vector<struct pollfd> sockets;
         struct pollfd listener = {_serverFd, POLLIN, 0};
         sockets.push_back(listener);
-        for (std::map<int, Client>::const_iterator client = _connections.begin();
-             client != _connections.end(); ++client)
+        for (std::map<int, Client>::iterator client = _connections.begin();
+             client != _connections.end();)
         {
-            struct pollfd socket = {client->first, POLLIN, 0};
+            const std::map<int, Client>::iterator current = client++;
+            if (current->second.disconnectRequested)
+            {
+                disconnectClient(current->first, session);
+                // The disconnect callback can schedule another client for closing.
+                client = _connections.begin();
+                sockets.resize(1);
+                continue;
+            }
+            struct pollfd socket = {current->first, POLLIN, 0};
+            if (!current->second.output.empty())
+                socket.events |= POLLOUT;
             sockets.push_back(socket);
         }
         if (poll(&sockets[0], sockets.size(), -1) == -1)
@@ -30,9 +41,11 @@ int Server::run(IIrcSession& session)
         {
             const int fd = sockets[i].fd;
             const short events = sockets[i].revents;
-            if ((events & (POLLERR | POLLNVAL))
+            Client& client = _connections.find(fd)->second;
+            if (client.disconnectRequested || (events & (POLLERR | POLLNVAL))
                 || ((events & POLLIN) && !readClient(fd, session))
-                || ((events & POLLHUP) && !(events & POLLIN)))
+                || ((events & POLLHUP) && !(events & POLLIN))
+                || ((events & POLLOUT) && !writeClient(fd, client)))
                 disconnectClient(fd, session);
         }
         if (sockets[0].revents & (POLLERR | POLLHUP | POLLNVAL))

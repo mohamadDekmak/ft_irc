@@ -17,6 +17,8 @@ private:
 
     bool acceptClient(IIrcSession& session);
     bool readClient(int fd, IIrcSession& session);
+    bool writeClient(int fd, Client& client);
+    Client* findClient(ClientId id);
     void disconnectClient(int fd, IIrcSession& session);
 
 public:

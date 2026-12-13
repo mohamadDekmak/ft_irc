@@ -22,6 +22,8 @@ bool Server::readClient(int fd, IIrcSession& session)
         if (end - start > maxLineLength)
             return false;
         session.onCommand(client.id, client.input.substr(start, end - start));
+        if (client.disconnectRequested)
+            return false;
         start = end + 2;
         end = client.input.find("\r\n", start);
     }
@@ -31,15 +33,53 @@ bool Server::readClient(int fd, IIrcSession& session)
         || (client.input.size() == maxLineLength + 1 && client.input[maxLineLength] == '\r');
 }
 
-// Implemented when client management is added in C2-C4.
+bool Server::writeClient(int fd, Client& client)
+{
+    const std::string& line = client.output.front();
+    const ssize_t sent = send(fd, line.data() + client.outputOffset,
+        line.size() - client.outputOffset, 0);
+    if (sent <= 0)
+        return sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
+
+    client.outputOffset += static_cast<std::size_t>(sent);
+    client.queuedBytes -= static_cast<std::size_t>(sent);
+    if (client.outputOffset == line.size())
+    {
+        client.output.pop_front();
+        client.outputOffset = 0;
+    }
+    return true;
+}
+
+Client* Server::findClient(ClientId id)
+{
+    for (std::map<int, Client>::iterator it = _connections.begin();
+         it != _connections.end(); ++it)
+    {
+        if (it->second.id == id)
+            return &it->second;
+    }
+    return NULL;
+}
+
 bool Server::queueReply(ClientId id, const std::string& line)
 {
-    (void)id;
-    (void)line;
-    return false;
+    Client* client = findClient(id);
+    const std::size_t maxQueuedBytes = 64 * 1024;
+    if (!client || client->disconnectRequested
+        || line.find_first_of("\r\n") != std::string::npos
+        || client->queuedBytes > maxQueuedBytes - 2
+        || line.size() > maxQueuedBytes - 2 - client->queuedBytes)
+        return false;
+
+    client->output.push_back(line + "\r\n");
+    client->queuedBytes += client->output.back().size();
+    return true;
 }
 
 void Server::requestDisconnect(ClientId id)
 {
-    (void)id;
+    Client* client = findClient(id);
+    if (client)
+        client->disconnectRequested = true;
 }

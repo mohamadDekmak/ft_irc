@@ -3,6 +3,7 @@
 #include <iostream>
 #include <cstdlib>
 #include <cerrno>
+#include <csignal>
 
 int main(int argc, char **argv)
 {
@@ -28,6 +29,9 @@ int main(int argc, char **argv)
         std::cerr << "Error: password cannot be empty" << std::endl;
         return 1;
     }
+
+    if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR)
+        return 1;
 
     Server server(static_cast<int>(port), argv[2]);
     if (!server.createSocket() || !server.bindSocket()
