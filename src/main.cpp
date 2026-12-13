@@ -36,6 +36,6 @@ int main(int argc, char **argv)
 
     std::cout << "Listening on port " << port << std::endl;
 
-    CommandHandler session(server, argv[2]);
+    CommandHandler session(server);
     return server.run(session);
 }
