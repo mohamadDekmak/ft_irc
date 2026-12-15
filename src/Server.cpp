@@ -4,14 +4,42 @@
 #include <cstdio>
 #include <iostream>
 #include <vector>
+#include <new>
+
+volatile std::sig_atomic_t Server::_stopRequested = 0;
+
+void Server::handleStop(int)
+{
+    _stopRequested = 1;
+}
 
 int Server::run(IIrcSession& session)
 {
-    bool running = true;
-    while (running)
+    int status = 1;
+    try
     {
-        std::vector<struct pollfd> sockets;
-        struct pollfd listener = {_serverFd, POLLIN, 0};
+        status = eventLoop(session);
+    }
+    catch (const std::bad_alloc&)
+    {
+        std::cerr << "Error: insufficient memory" << std::endl;
+    }
+    while (!_connections.empty())
+        disconnectClient(_connections.begin()->first, session);
+    return status;
+}
+
+int Server::eventLoop(IIrcSession& session)
+{
+    // Bound the wait if a stop signal arrives just before poll().
+    const int pollTimeoutMs = 250;
+    bool pauseAccept = false;
+    std::vector<struct pollfd> sockets;
+    while (!_stopRequested)
+    {
+        sockets.clear();
+        struct pollfd listener = {pauseAccept ? -1 : _serverFd, POLLIN, 0};
+        pauseAccept = false;
         sockets.push_back(listener);
         for (std::map<int, Client>::iterator client = _connections.begin();
              client != _connections.end();)
@@ -30,14 +58,17 @@ int Server::run(IIrcSession& session)
                 socket.events |= POLLOUT;
             sockets.push_back(socket);
         }
-        if (poll(&sockets[0], sockets.size(), -1) == -1)
+        const int ready = poll(&sockets[0], sockets.size(), pollTimeoutMs);
+        if (ready == -1)
         {
             if (errno == EINTR)
                 continue;
             std::perror("poll");
-            break;
+            return 1;
         }
-        for (std::size_t i = 1; i < sockets.size(); ++i)
+        if (ready == 0)
+            continue;
+        for (std::size_t i = 1; !_stopRequested && i < sockets.size(); ++i)
         {
             const int fd = sockets[i].fd;
             const short events = sockets[i].revents;
@@ -51,12 +82,26 @@ int Server::run(IIrcSession& session)
         if (sockets[0].revents & (POLLERR | POLLHUP | POLLNVAL))
         {
             std::cerr << "Error: listening socket is unavailable" << std::endl;
-            break;
+            return 1;
         }
-        if (sockets[0].revents & POLLIN)
-            running = acceptClient(session);
+        if (!_stopRequested && (sockets[0].revents & POLLIN))
+        {
+            // Ensure room to poll a new connection before accepting it.
+            try
+            {
+                if (sockets.capacity() == sockets.size())
+                    sockets.reserve(sockets.size() * 2);
+            }
+            catch (const std::bad_alloc&)
+            {
+                pauseAccept = true;
+                continue;
+            }
+            const AcceptResult result = acceptClient(session);
+            if (result == ACCEPT_FATAL)
+                return 1;
+            pauseAccept = result == ACCEPT_PAUSE;
+        }
     }
-    while (!_connections.empty())
-        disconnectClient(_connections.begin()->first, session);
-    return 1;
+    return 0;
 }

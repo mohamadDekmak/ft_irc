@@ -4,8 +4,10 @@
 #include <cstdlib>
 #include <cerrno>
 #include <csignal>
+#include <new>
 
 int main(int argc, char **argv)
+try
 {
     if (argc != 3)
     {
@@ -30,8 +32,13 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR)
+    if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR
+        || std::signal(SIGINT, Server::handleStop) == SIG_ERR
+        || std::signal(SIGTERM, Server::handleStop) == SIG_ERR)
+    {
+        std::cerr << "Error: could not install signal handlers" << std::endl;
         return 1;
+    }
 
     Server server(static_cast<int>(port), argv[2]);
     if (!server.createSocket() || !server.bindSocket()
@@ -42,4 +49,9 @@ int main(int argc, char **argv)
 
     CommandHandler session(server);
     return server.run(session);
+}
+catch (const std::bad_alloc&)
+{
+    std::cerr << "Error: insufficient memory" << std::endl;
+    return 1;
 }

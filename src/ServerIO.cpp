@@ -1,8 +1,10 @@
 #include "Server.hpp"
 #include <sys/socket.h>
 #include <cerrno>
+#include <new>
 
 bool Server::readClient(int fd, IIrcSession& session)
+try
 {
     char bytes[4096];
     const ssize_t received = recv(fd, bytes, sizeof(bytes), 0);
@@ -31,6 +33,10 @@ bool Server::readClient(int fd, IIrcSession& session)
     // A trailing CR can be the first byte of a split delimiter.
     return client.input.size() <= maxLineLength
         || (client.input.size() == maxLineLength + 1 && client.input[maxLineLength] == '\r');
+}
+catch (const std::bad_alloc&)
+{
+    return false;
 }
 
 bool Server::writeClient(int fd, Client& client)
@@ -72,7 +78,14 @@ bool Server::queueReply(ClientId id, const std::string& line)
         || line.size() > maxQueuedBytes - 2 - client->queuedBytes)
         return false;
 
-    client->output.push_back(line + "\r\n");
+    try
+    {
+        client->output.push_back(line + "\r\n");
+    }
+    catch (const std::bad_alloc&)
+    {
+        return false;
+    }
     client->queuedBytes += client->output.back().size();
     return true;
 }

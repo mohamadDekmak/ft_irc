@@ -26,7 +26,6 @@ def run(binary):
             slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
             slow.connect(address)
             slow.sendall(b"bulk\r\n")
-            assert proc.stdout.readline().startswith("Connected")
             event = proc.stdout.readline().strip()
             assert event.startswith("partial "), event
             signal.alarm(0)
@@ -45,13 +44,18 @@ def run(binary):
     finally:
         signal.alarm(0)
         proc.terminate()
-        proc.wait()
+        assert proc.wait(timeout=5) == 0
 
-with tempfile.TemporaryDirectory() as tmp:
-    binary = tmp + "/server"
+def build(binary):
     subprocess.run(["c++", "-Wall", "-Wextra", "-Werror", "-std=c++98",
                     "-Iinclude", str(Path(__file__).with_suffix(".cpp")),
                     "src/Server.cpp", "src/ServerSockets.cpp", "src/ServerIO.cpp",
                     "src/Client.cpp", "-Wl,--wrap=send,--wrap=bind", "-o", binary],
                    check=True)
-    run(binary)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        binary = tmp + "/server"
+        build(binary)
+        run(binary)
